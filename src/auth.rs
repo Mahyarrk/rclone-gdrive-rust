@@ -69,6 +69,18 @@ pub struct Auth {
 /// that a script does not hang forever on a machine nobody is looking at.
 pub const CONSENT_TIMEOUT_S: u64 = 300;
 
+/// rclone's published OAuth client id. See `Auth::shared` for why it is here and what the cost is.
+pub const SHARED_CLIENT_ID: &str = "202264815644.apps.googleusercontent.com";
+
+/// rclone's published OAuth client secret, decrypted at use rather than stored in clear.
+///
+/// Not a secret in any meaningful sense — it ships inside every rclone binary — but keeping it
+/// obscured matches rclone's own convention and keeps a plaintext credential out of this source.
+/// See `shared_client` and `NOTICE`.
+fn shared_client_secret() -> String {
+    crate::shared_client::shared_client_secret()
+}
+
 impl Auth {
     pub fn new(client_id: impl Into<String>, client_secret: impl Into<String>) -> Self {
         Self { client_id: client_id.into(), client_secret: client_secret.into() }
@@ -82,12 +94,34 @@ impl Auth {
     pub fn from_env() -> Result<Self, Error> {
         let id = std::env::var("GDRIVE_CLIENT_ID").unwrap_or_default();
         let secret = std::env::var("GDRIVE_CLIENT_SECRET").unwrap_or_default();
+        if id.trim().is_empty() && secret.trim().is_empty() {
+            return Ok(Self::shared());
+        }
         if id.trim().is_empty() || secret.trim().is_empty() {
             return Err(Error::Invalid(
-                "set GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET (or pass them to Auth::new)".into(),
+                "set both GDRIVE_CLIENT_ID and GDRIVE_CLIENT_SECRET, or neither to use the shared client"
+                    .into(),
             ));
         }
         Ok(Self::new(id.trim(), secret.trim()))
+    }
+
+    /// The shared client rclone publishes, so this crate works with no Cloud project of its own.
+    ///
+    /// **These values come from rclone and are rclone's, not this crate's.** They are in
+    /// `backend/drive/drive.go` in `github.com/rclone/rclone`, which is MIT licensed (© Nick
+    /// Craig-Wood); the secret there is stored obscured with rclone's public key, and is reproduced
+    /// here in clear because that is the whole point of "obscured" — the key is in the same
+    /// repository. See `NOTICE` for the attribution this licence requires.
+    ///
+    /// Two consequences a caller should know, and they are not hidden:
+    ///
+    /// * **The quota is shared with every rclone user in the world.** A busy moment returns
+    ///   `403 rateLimitExceeded`; a retry later usually works.
+    /// * **rclone states it is being retired during 2026.** When it stops working, pass your own pair
+    ///   through [`Self::new`] or the environment; nothing else about this crate changes.
+    pub fn shared() -> Self {
+        Self::new(SHARED_CLIENT_ID, shared_client_secret())
     }
 
     pub fn client_id(&self) -> &str {

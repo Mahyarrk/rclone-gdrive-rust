@@ -14,6 +14,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 base64 = "0.22"
+# rclone keeps its published client secret obscured rather than in clear and decrypts it at startup;
+# this crate follows the same convention, so these two tiny pure-Rust crates carry that one job. No C,
+# no runtime, and they add a few KB rather than a dependency tree.
+aes = "0.8"
+ctr = "0.9"
 getrandom = "0.2"
 
 [dev-dependencies]

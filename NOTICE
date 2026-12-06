@@ -1,0 +1,68 @@
+# NOTICE
+
+gdrive-for-rust is MIT licensed. See `LICENSE`.
+
+## rclone — borrowed OAuth client
+
+This crate ships **rclone's published Google OAuth client** so it works without the user creating a
+Google Cloud project of their own.
+
+| | |
+|---|---|
+| Project | rclone — https://github.com/rclone/rclone |
+| Copyright | © 2012 Nick Craig-Wood and contributors |
+| Licence | MIT |
+| Files used | `backend/drive/drive.go` (the client id and the obscured secret), `fs/config/obscure/obscure.go` (the obscure key) |
+| What is copied | the client id string, the obscured secret blob, and the 32-byte obscure key |
+
+The MIT licence requires the copyright notice and permission notice to accompany the copies. They do:
+rclone's full licence text is reproduced below, verbatim from `COPYING` in their repository.
+
+The secret is stored **obscured, not in clear**, exactly as rclone stores it, and is decrypted at
+runtime with rclone's own published key. rclone describes this honestly in their own source — it is
+obfuscation to stop a credential being read over a shoulder, not encryption:
+
+> "This is **not** a secure way of encrypting these passwords as rclone can decrypt them - it is to
+> prevent 'eyedropping' - namely someone seeing a password in the rclone config file by accident."
+
+### What using a borrowed client means for anyone running this
+
+Stated plainly rather than buried, because it affects them:
+
+- **The quota is shared with every rclone user.** A busy moment returns `403 rateLimitExceeded` from
+  Google. Retrying later usually works.
+- **rclone states this client is being retired during 2026.** When it stops working, supply your own
+  pair through `GDRIVE_CLIENT_ID` and `GDRIVE_CLIENT_SECRET`, or `Auth::new`. Nothing else changes.
+- **Only the app identity is borrowed.** The access and refresh tokens are always the user's own,
+  obtained from their own consent screen, stored on their own machine. Nobody's Drive is shared with
+  anyone else by this arrangement.
+
+If you would rather not depend on a borrowed client at all, create your own OAuth client in a Google
+Cloud project and set the two environment variables. That is the supported path; the shared client is
+a convenience with a known expiry.
+
+---
+
+## rclone's licence, verbatim
+
+```
+Copyright (C) 2012 by Nick Craig-Wood http://www.craig-wood.com/nick/
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

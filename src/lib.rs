@@ -60,6 +60,7 @@
 mod auth;
 mod client;
 mod error;
+mod shared_client;
 mod store;
 
 pub use auth::{Auth, Token};
@@ -75,6 +76,14 @@ pub mod testsupport {
     /// Percent-encode a value for a query string.
     pub fn urlencode(s: &str) -> String {
         crate::auth::urlencode(s)
+    }
+
+    /// Pull `code`, `state` and `error` out of a redirect path, the way the listener does.
+    ///
+    /// Exposed so a test can drive the listener's parsing with a real request rather than duplicating
+    /// it — a copy of the logic would pass while the real one was wrong.
+    pub fn parse_redirect(path: &str) -> (Option<String>, Option<String>, Option<String>) {
+        crate::auth::parse_redirect(path)
     }
 }
 

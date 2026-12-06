@@ -23,6 +23,14 @@ impl TokenStore {
     /// The conventional location: `$XDG_CONFIG_HOME/gdrive-for-rust/token.json`, or
     /// `~/.config/...`, or `%APPDATA%\gdrive-for-rust\token.json` on Windows.
     pub fn at_default() -> Result<Self, Error> {
+        // `GDRIVE_TOKEN` first: a service or a cron job may not share the interactive user's config
+        // directory, and pointing at a path is cheaper than copying a token around. This was
+        // documented before it existed, which is worse than not documenting it.
+        if let Ok(p) = std::env::var("GDRIVE_TOKEN") {
+            if !p.trim().is_empty() {
+                return Ok(Self { path: PathBuf::from(p.trim()) });
+            }
+        }
         Ok(Self { path: default_path()? })
     }
 

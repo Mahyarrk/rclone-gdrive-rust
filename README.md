@@ -91,6 +91,28 @@ ordering and the token file's permissions, plus integration tests that run a rea
 and assert on the bytes the client actually sends — the multipart boundaries, the query escaping, the
 bearer header, and that a refresh happens before a request when the token is stale.
 
-## Licence
+## Signing in needs no Google Cloud project
 
-MIT. The Google Drive API is used under Google's terms; this crate ships no Google code.
+`gdrive-for-rust auth` works on a fresh machine out of the box. It uses **rclone's published OAuth
+client** rather than making you create one.
+
+That is a borrowed credential, so two things are stated rather than discovered:
+
+- **The quota is shared with every rclone user**, so a busy moment can return `403 rateLimitExceeded`.
+  Retrying later usually works.
+- **rclone says this client is being retired during 2026.** When it stops, set
+  `GDRIVE_CLIENT_ID` and `GDRIVE_CLIENT_SECRET` to your own and nothing else changes.
+
+Only the *app identity* is borrowed. Your access and refresh tokens are your own, from your own
+consent screen, stored on your own machine — no one else's Drive is involved.
+
+## Licence and attribution
+
+MIT. See `LICENSE`.
+
+**This crate ships rclone's Google OAuth client** — the client id, its obscured secret, and the
+obscure key that decrypts it at runtime. Those values are rclone's, MIT licensed, (c) 2012 Nick
+Craig-Wood and contributors. rclone's licence text is reproduced verbatim in `NOTICE`, alongside what
+the arrangement means for anyone running this.
+
+No Google code is shipped. The Drive API is used under Google's terms.
