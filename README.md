@@ -1,8 +1,8 @@
 # rclone-gdrive-rust
 
-Google Drive in synchronous Rust — the part a backup job needs. No `tokio`, no `hyper`, no `openssl`.
+Google Drive in synchronous Rust, for programs that just need to put a backup in a folder.
 
-Browser sign-in, upload a file into a folder, list it, prune to the newest N. That is the whole scope.
+One dependency or one binary, and no async runtime. No `tokio`, no `hyper`, no `openssl`.
 
 ```sh
 cargo install --git https://github.com/Mahyarrk/rclone-gdrive-rust
@@ -12,7 +12,7 @@ rclone-gdrive-rust upload Backups ./backup.tar
 rclone-gdrive-rust prune  Backups --keep 7
 ```
 
-As a library:
+From Rust:
 
 ```rust
 let mut client = Client::from_env(token)?;
@@ -20,23 +20,28 @@ let folder = client.ensure_folder("Backups")?;
 client.upload(&folder, "backup.tar", &bytes)?;
 ```
 
-`drive.file` scope only — it sees files this app created, nothing else.
+It asks for the `drive.file` scope, so it only sees the files it created itself. It cannot read
+anything else in your Drive.
 
-## Why this exists
+## Why it exists
 
-rclone is 85 MB across 72 backends. A program that needs one folder in one Drive does not need that,
-nor an external binary to depend on. This links in.
+I wanted a nightly backup of a few megabytes sitting in Drive. rclone does that, and rclone is 85 MB
+built around 72 backends I will never touch. Linking in a small crate beats shipping one binary next
+to another binary.
 
-## Two things to know
+## Two things worth knowing
 
-- **Uses rclone's published OAuth client**, so no Google Cloud project is needed. It is shared with
-  every rclone user, so a request can return `403 rateLimitExceeded`; the client retries with backoff.
-  rclone says it is being retired during 2026 — set `GDRIVE_CLIENT_ID` / `GDRIVE_CLIENT_SECRET` to use
-  your own.
-- **Your tokens are yours.** They come from your own consent screen and live at
-  `~/.config/rclone-gdrive-rust/token.json`, mode `0600`. A token file readable by others is refused.
+The sign-in uses rclone's published OAuth client, so you do not need a Google Cloud project of your
+own. That client is shared with every rclone user in the world, which means a request sometimes comes
+back `403 rateLimitExceeded`. The client retries with a backoff and in practice that is enough. rclone
+says the shared client retires during 2026; when it does, set `GDRIVE_CLIENT_ID` and
+`GDRIVE_CLIENT_SECRET` to your own pair and nothing else changes.
+
+Your tokens are yours. They come from your own consent screen and sit in
+`~/.config/rclone-gdrive-rust/token.json` with mode `0600`. A token file other users can read gets
+refused rather than quietly used.
 
 ## Licence
 
-MIT. Ships rclone's OAuth client (MIT, © 2012 Nick Craig-Wood and contributors); full attribution in
-[NOTICE](NOTICE).
+MIT. It ships rclone's OAuth client, which is MIT and (c) 2012 Nick Craig-Wood and contributors.
+Full attribution is in [NOTICE](NOTICE).
