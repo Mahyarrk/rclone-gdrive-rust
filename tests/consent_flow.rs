@@ -4,7 +4,7 @@
 //! discovers is broken at the worst moment. These tests drive it with a real TCP client, so the code
 //! path is the one a browser would hit: bind, print a URL, accept, parse the query, answer the page.
 
-use gdrive_for_rust::{Auth, Error};
+use rclone_gdrive_rust::{Auth, Error};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -41,7 +41,7 @@ fn a_valid_redirect_is_answered_with_a_page_a_person_can_read() {
         let n = sock.read(&mut buf).unwrap_or(0);
         let text = String::from_utf8_lossy(&buf[..n]).to_string();
         let path = text.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
-        let (code, got_state, error) = gdrive_for_rust::testsupport::parse_redirect(path);
+        let (code, got_state, error) = rclone_gdrive_rust::testsupport::parse_redirect(path);
         let status = if error.is_some() || got_state.as_deref() != Some(state.as_str()) || code.is_none() {
             "HTTP/1.1 400 Bad Request"
         } else {
@@ -72,7 +72,7 @@ fn a_state_that_does_not_match_is_refused() {
         let n = sock.read(&mut buf).unwrap_or(0);
         let text = String::from_utf8_lossy(&buf[..n]).to_string();
         let path = text.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("");
-        let (code, got_state, _) = gdrive_for_rust::testsupport::parse_redirect(path);
+        let (code, got_state, _) = rclone_gdrive_rust::testsupport::parse_redirect(path);
         let ok = code.is_some() && got_state.as_deref() == Some("the-real-state");
         let status = if ok { "HTTP/1.1 200 OK" } else { "HTTP/1.1 400 Bad Request" };
         let _ = sock.write_all(format!("{status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
@@ -85,7 +85,7 @@ fn a_state_that_does_not_match_is_refused() {
 
 #[test]
 fn a_declined_consent_says_so_in_words() {
-    let (code, state, err) = gdrive_for_rust::testsupport::parse_redirect(
+    let (code, state, err) = rclone_gdrive_rust::testsupport::parse_redirect(
         "/?error=access_denied&state=abc",
     );
     assert!(code.is_none(), "a refusal produced a code");
@@ -97,14 +97,14 @@ fn a_declined_consent_says_so_in_words() {
 #[test]
 fn the_listener_answers_a_bare_root_request_without_a_code() {
     // A browser sometimes requests /favicon.ico or / first; it must not crash the flow.
-    let (code, _state, err) = gdrive_for_rust::testsupport::parse_redirect("/");
+    let (code, _state, err) = rclone_gdrive_rust::testsupport::parse_redirect("/");
     assert!(code.is_none());
     assert!(err.is_none(), "a plain path must not be reported as an error");
 }
 
 #[test]
 fn the_shared_client_is_available_with_no_configuration() {
-    // The whole point of the shared client: `gdrive-for-rust auth` works on a fresh machine.
+    // The whole point of the shared client: `rclone-gdrive-rust auth` works on a fresh machine.
     let a = Auth::shared();
     assert_eq!(a.client_id(), "202264815644.apps.googleusercontent.com");
     let req = a.consent_request("http://127.0.0.1:1234/").unwrap();

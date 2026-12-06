@@ -121,14 +121,18 @@ impl Client {
             "parents": ["root"],
         })
         .to_string();
-        let url = format!("{UPLOAD_BASE}/files?uploadType=multipart&fields=id,name");
-        let resp = self
-            .agent
-            .post(&url)
-            .set("Authorization", &self.auth_header())
-            .set("Content-Type", "application/json; charset=UTF-8")
-            .send_string(&body);
-        let json = read_json(resp)?;
+        // A folder has no content: this is a metadata-only create, so it goes to the plain API, not
+        // the upload endpoint. `uploadType=multipart` with a bare JSON body is rejected by Google with
+        // "The specified parent is not a folder" — a message that says nothing about the real cause.
+        let url = format!("{API_BASE}/files?fields=id,name");
+        let auth = self.auth_header();
+        let json = with_retries(|| {
+            self.agent
+                .post(&url)
+                .set("Authorization", &auth)
+                .set("Content-Type", "application/json; charset=UTF-8")
+                .send_string(&body)
+        })?;
         json.get("id")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
@@ -145,7 +149,7 @@ impl Client {
         check_name(folder_id)?;
         self.ensure_fresh()?;
 
-        let boundary = format!("gdrive-for-rust-{}", crate::auth::random_boundary()?);
+        let boundary = format!("rclone-gdrive-rust-{}", crate::auth::random_boundary()?);
         let metadata = serde_json::json!({
             "name": name,
             "parents": [folder_id],
@@ -165,13 +169,15 @@ impl Client {
 
         let url =
             format!("{UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,size,createdTime");
-        let resp = self
-            .agent
-            .post(&url)
-            .set("Authorization", &self.auth_header())
-            .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
-            .send_bytes(&body);
-        let json = read_json(resp)?;
+        let auth = self.auth_header();
+        let ctype = format!("multipart/related; boundary={boundary}");
+        let json = with_retries(|| {
+            self.agent
+                .post(&url)
+                .set("Authorization", &auth)
+                .set("Content-Type", &ctype)
+                .send_bytes(&body)
+        })?;
         DriveFile::from_json(&json)
             .ok_or_else(|| Error::Protocol("the upload came back without a file id".into()))
     }
@@ -220,12 +226,8 @@ impl Client {
         if let Some(t) = page_token {
             url.push_str(&format!("&pageToken={}", urlencode(t)));
         }
-        let resp = self
-            .agent
-            .get(&url)
-            .set("Authorization", &self.auth_header())
-            .call();
-        let json = read_json(resp)?;
+        let auth = self.auth_header();
+        let json = with_retries(|| self.agent.get(&url).set("Authorization", &auth).call())?;
         let files = json
             .get("files")
             .and_then(|f| f.as_array())
@@ -248,15 +250,22 @@ impl Client {
         check_name(file_id)?;
         self.ensure_fresh()?;
         let url = format!("{API_BASE}/files/{}", urlencode(file_id));
-        let resp = self
-            .agent
-            .delete(&url)
-            .set("Authorization", &self.auth_header())
-            .call();
-        match resp {
+        let auth = self.auth_header();
+        // A 404 is success: the caller wanted it gone and it is gone. Anything else retries like any
+        // other call, because a rate limit on a delete is just as transient.
+        let mut saw_404 = false;
+        let result = with_retries(|| {
+            self.agent.delete(&url).set("Authorization", &auth).call().map_err(|e| {
+                if matches!(e, ureq::Error::Status(404, _)) {
+                    saw_404 = true;
+                }
+                e
+            })
+        });
+        match result {
             Ok(_) => Ok(()),
-            Err(ureq::Error::Status(404, _)) => Ok(()),
-            Err(e) => Err(e.into()),
+            Err(_) if saw_404 => Ok(()),
+            Err(e) => Err(e),
         }
     }
 
@@ -280,6 +289,62 @@ impl Client {
         }
         Ok(removed)
     }
+}
+
+/// Retry a request that failed only because of a rate limit.
+///
+/// The shared client's quota is per minute and shared with every rclone user in the world, so a
+/// `403 rateLimitExceeded` is a timing accident, not a fault: the same request a minute later usually
+/// succeeds. rclone retries these, which is why it works while a naive client appears broken.
+///
+/// Only rate limits and 5xx are retried. A 401 means the token will never work again and a 400 means
+/// the request is malformed — retrying either just wastes the caller's time before the same failure.
+fn with_retries<F>(mut call: F) -> Result<serde_json::Value, Error>
+where
+    F: FnMut() -> Result<ureq::Response, ureq::Error>,
+{
+    // 1, 2, 4, 8 seconds: four attempts over ~15 seconds. Longer than that and a caller that expected
+    // a quick answer would rather be told to try later than hang.
+    const DELAYS_MS: [u64; 4] = [1000, 2000, 4000, 8000];
+    let mut last: Option<Error> = None;
+    for (attempt, delay) in std::iter::once(0).chain(DELAYS_MS.iter().copied()).enumerate() {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        match call() {
+            Ok(r) => return read_json(Ok(r)),
+            Err(ureq::Error::Status(code, resp)) => {
+                let body = resp.into_string().unwrap_or_default();
+                let retryable = code == 429
+                    || code == 403 && is_rate_limit(&body)
+                    || (500..=599).contains(&code);
+                if code == 401 {
+                    return Err(Error::NeedsReauth);
+                }
+                last = Some(Error::Http { status: code, body });
+                if !retryable {
+                    break;
+                }
+            }
+            Err(ureq::Error::Transport(t)) => {
+                // A connection reset mid-request is worth one more try; a DNS failure is not, but
+                // telling them apart costs more than the retry does.
+                last = Some(Error::Transport(t.to_string()));
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| Error::Transport("the request never ran".into())))
+}
+
+/// Whether a 403 was a rate limit rather than a permissions problem.
+///
+/// Google uses 403 for both, and the body is the only way to tell: `rateLimitExceeded` and
+/// `userRateLimitExceeded` are transient, `insufficientPermissions` is not.
+pub(crate) fn is_rate_limit(body: &str) -> bool {
+    body.contains("rateLimitExceeded")
+        || body.contains("userRateLimitExceeded")
+        || body.contains("Queries")
+        || body.contains("quota")
 }
 
 fn build_agent() -> ureq::Agent {
@@ -327,6 +392,72 @@ pub(crate) fn escape_query(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_limit_is_recognized_from_googles_own_wording() {
+        // 403 is used for both "you are going too fast" and "you may not do this", and only the body
+        // says which. Retrying a permission error would just be slower failure.
+        assert!(is_rate_limit(
+            r#"{"error":{"message":"Quota exceeded for quota metric 'Queries'","reason":"rateLimitExceeded"}}"#
+        ));
+        assert!(is_rate_limit(r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#));
+        assert!(!is_rate_limit(r#"{"error":{"message":"The user does not have sufficient permissions"}}"#));
+        assert!(!is_rate_limit(r#"{"error":{"message":"File not found"}}"#));
+    }
+
+    #[test]
+    fn a_transient_failure_is_retried_and_an_eventual_success_returned() {
+        // The behaviour that made rclone keep working while a naive client looked broken: a 503 is
+        // transient, so the second attempt must be made and its success returned.
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let out = with_retries(|| {
+            calls.set(calls.get() + 1);
+            if calls.get() < 2 {
+                Err(ureq::Error::Status(503, synthetic_response(503, r#"{"error":"busy"}"#)))
+            } else {
+                Ok(synthetic_response(200, r#"{"ok":true}"#))
+            }
+        });
+        assert!(out.is_ok(), "a transient failure was not retried: {out:?}");
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn a_401_is_not_retried_because_the_token_will_never_work() {
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let out = with_retries(|| {
+            calls.set(calls.get() + 1);
+            Err(ureq::Error::Status(401, synthetic_response(401, "{}")))
+        });
+        assert!(matches!(out, Err(Error::NeedsReauth)));
+        assert_eq!(calls.get(), 1, "a 401 was retried");
+    }
+
+    #[test]
+    fn a_permission_403_is_not_retried() {
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let out = with_retries(|| {
+            calls.set(calls.get() + 1);
+            Err(ureq::Error::Status(
+                403,
+                synthetic_response(403, r#"{"error":{"message":"insufficient permissions"}}"#),
+            ))
+        });
+        assert!(matches!(out, Err(Error::Http { status: 403, .. })));
+        assert_eq!(calls.get(), 1, "a permission error was retried");
+    }
+
+    /// Build a response for the retry tests without a socket.
+    ///
+    /// `ureq::Response::new(code, status_text, body)` takes the *body*, not a wire-format message —
+    /// passing headers here makes the body unparseable and looks like a retry bug when it is a
+    /// fixture bug.
+    fn synthetic_response(code: u16, body: &str) -> ureq::Response {
+        ureq::Response::new(code, "X", body).expect("a synthetic response")
+    }
 
     #[test]
     fn a_name_with_a_slash_is_refused_because_it_is_not_a_path() {

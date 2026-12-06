@@ -33,12 +33,12 @@
 //! usable today has to do the loopback dance.
 //!
 //! ```no_run
-//! use gdrive_for_rust::{Auth, Client, TokenStore};
+//! use rclone_gdrive_rust::{Auth, Client, TokenStore};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let auth = Auth::from_env()?;                       // GDRIVE_CLIENT_ID / GDRIVE_CLIENT_SECRET
 //! let token = auth.authorize_interactive()?;          // prints a URL, catches the redirect
-//! TokenStore::at_default()?.save(&token)?;            // ~/.config/gdrive-for-rust/token.json, 0600
+//! TokenStore::at_default()?.save(&token)?;            // ~/.config/rclone-gdrive-rust/token.json, 0600
 //!
 //! let mut client = Client::from_env(token)?;
 //! let folder = client.ensure_folder("ObserverFrog")?;

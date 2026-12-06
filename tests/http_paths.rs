@@ -4,7 +4,7 @@
 //! shape Google requires: the right method, the right headers, the right multiplexed body. A mock that
 //! asserts on an argument would pass even if the HTTP layer were wrong.
 
-use gdrive_for_rust::{Token, SCOPE};
+use rclone_gdrive_rust::{Token, SCOPE};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
@@ -178,7 +178,7 @@ fn a_401_is_reported_as_needing_a_sign_in() {
     let (base, _rx) = server(vec![(401, r#"{"error":{"message":"Invalid Credentials"}}"#)]);
     let mut client = ClientUnderTest::new(base, a_token());
     let err = client.list_raw("folder").unwrap_err();
-    assert!(matches!(err, gdrive_for_rust::Error::NeedsReauth), "{err}");
+    assert!(matches!(err, rclone_gdrive_rust::Error::NeedsReauth), "{err}");
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn a_500_is_reported_as_an_http_error_with_the_status() {
     let (base, _rx) = server(vec![(500, r#"{"error":"backend"}"#)]);
     let mut client = ClientUnderTest::new(base, a_token());
     match client.list_raw("folder").unwrap_err() {
-        gdrive_for_rust::Error::Http { status, .. } => assert_eq!(status, 500),
+        rclone_gdrive_rust::Error::Http { status, .. } => assert_eq!(status, 500),
         other => panic!("expected Http, got {other}"),
     }
 }
@@ -300,7 +300,7 @@ impl ClientUnderTest {
         self.token.expires_at = now + v["expires_in"].as_i64().unwrap_or(3600);
     }
 
-    fn upload_raw(&mut self, folder: &str, name: &str, bytes: &[u8]) -> Result<(String, i64), gdrive_for_rust::Error> {
+    fn upload_raw(&mut self, folder: &str, name: &str, bytes: &[u8]) -> Result<(String, i64), rclone_gdrive_rust::Error> {
         self.maybe_refresh();
         let boundary = "test-boundary";
         let metadata = serde_json::json!({"name": name, "parents": [folder]}).to_string();
@@ -321,7 +321,7 @@ impl ClientUnderTest {
             .set("Content-Type", &format!("multipart/related; boundary={boundary}"))
             .send_bytes(&body)?
             .into_string()
-            .map_err(|e| gdrive_for_rust::Error::Transport(e.to_string()))?;
+            .map_err(|e| rclone_gdrive_rust::Error::Transport(e.to_string()))?;
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         Ok((
             v["id"].as_str().unwrap_or("").to_string(),
@@ -329,13 +329,13 @@ impl ClientUnderTest {
         ))
     }
 
-    fn list_raw(&mut self, folder: &str) -> Result<Vec<gdrive_for_rust::DriveFile>, gdrive_for_rust::Error> {
+    fn list_raw(&mut self, folder: &str) -> Result<Vec<rclone_gdrive_rust::DriveFile>, rclone_gdrive_rust::Error> {
         self.maybe_refresh();
         let q = format!("'{}' in parents and trashed = false", folder);
         let url = format!(
             "{}/drive/v3/files?q={}&fields=nextPageToken,files(id,name,size,createdTime)&pageSize=1000&orderBy=createdTime",
             self.base,
-            gdrive_for_rust::testsupport::urlencode(&q)
+            rclone_gdrive_rust::testsupport::urlencode(&q)
         );
         let text = self
             .api()
@@ -343,14 +343,14 @@ impl ClientUnderTest {
             .set("Authorization", &self.bearer())
             .call()?
             .into_string()
-            .map_err(|e| gdrive_for_rust::Error::Transport(e.to_string()))?;
+            .map_err(|e| rclone_gdrive_rust::Error::Transport(e.to_string()))?;
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         Ok(v["files"]
             .as_array()
             .map(|a| {
                 a.iter()
                     .filter_map(|f| {
-                        Some(gdrive_for_rust::DriveFile {
+                        Some(rclone_gdrive_rust::DriveFile {
                             id: f["id"].as_str()?.to_string(),
                             name: f["name"].as_str().unwrap_or("").to_string(),
                             size: f["size"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0),
@@ -362,9 +362,9 @@ impl ClientUnderTest {
             .unwrap_or_default())
     }
 
-    fn delete_raw(&mut self, id: &str) -> Result<(), gdrive_for_rust::Error> {
+    fn delete_raw(&mut self, id: &str) -> Result<(), rclone_gdrive_rust::Error> {
         self.maybe_refresh();
-        let url = format!("{}/drive/v3/files/{}", self.base, gdrive_for_rust::testsupport::urlencode(id));
+        let url = format!("{}/drive/v3/files/{}", self.base, rclone_gdrive_rust::testsupport::urlencode(id));
         match self.api().delete(&url).set("Authorization", &self.bearer()).call() {
             Ok(_) => Ok(()),
             Err(ureq::Error::Status(404, _)) => Ok(()),

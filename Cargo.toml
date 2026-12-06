@@ -1,10 +1,10 @@
 [package]
-name = "gdrive-for-rust"
+name = "rclone-gdrive-rust"
 version = "0.1.0"
 edition = "2021"
 description = "The part of Google Drive a backup tool needs, in synchronous Rust"
 license = "MIT"
-repository = "https://github.com/Mahyarrk/gdrive-for-rust"
+repository = "https://github.com/Mahyarrk/rclone-gdrive-rust"
 
 # Deliberately small. Every crate here is already in a typical synchronous Rust service, and none of
 # them pulls an async runtime: this library is for programs that have no executor and do not want one.

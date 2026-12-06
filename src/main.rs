@@ -1,19 +1,19 @@
 //! The standalone command line, so this is usable without writing a line of Rust.
 //!
 //! ```text
-//! gdrive-for-rust auth                       sign in through the browser, store the token
-//! gdrive-for-rust upload  <folder> <file>    put a file in a folder, creating the folder if needed
-//! gdrive-for-rust list    <folder>           what is in there, newest first
-//! gdrive-for-rust prune   <folder> --keep 7  delete all but the newest 7  (--dry-run to preview)
-//! gdrive-for-rust delete  <file-id>          remove one file
-//! gdrive-for-rust status                     is a token stored, and is it usable
-//! gdrive-for-rust logout                     forget the stored token
+//! rclone-gdrive-rust auth                       sign in through the browser, store the token
+//! rclone-gdrive-rust upload  <folder> <file>    put a file in a folder, creating the folder if needed
+//! rclone-gdrive-rust list    <folder>           what is in there, newest first
+//! rclone-gdrive-rust prune   <folder> --keep 7  delete all but the newest 7  (--dry-run to preview)
+//! rclone-gdrive-rust delete  <file-id>          remove one file
+//! rclone-gdrive-rust status                     is a token stored, and is it usable
+//! rclone-gdrive-rust logout                     forget the stored token
 //! ```
 //!
 //! Every command reads `GDRIVE_CLIENT_ID` and `GDRIVE_CLIENT_SECRET` from the environment and the
 //! token from the default location, so a cron job needs no arguments beyond the folder and file.
 
-use gdrive_for_rust::{Client, Error, TokenStore};
+use rclone_gdrive_rust::{Client, Error, TokenStore};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -36,7 +36,7 @@ fn run(args: &[String]) -> Result<(), Error> {
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
     match cmd {
         "auth" => {
-            let auth = gdrive_for_rust::Auth::from_env()?;
+            let auth = rclone_gdrive_rust::Auth::from_env()?;
             let token = auth.authorize_interactive()?;
             let store = TokenStore::at_default()?;
             store.save(&token)?;
@@ -147,7 +147,7 @@ fn run(args: &[String]) -> Result<(), Error> {
 }
 
 const HELP: &str = "\
-gdrive-for-rust — the part of Google Drive a backup job needs
+rclone-gdrive-rust — the part of Google Drive a backup job needs
 
   auth                        sign in through the browser and store the token
   upload <folder> <file>      upload a file, creating the folder if absent
@@ -160,7 +160,7 @@ gdrive-for-rust — the part of Google Drive a backup job needs
 Environment:
   GDRIVE_CLIENT_ID       OAuth client id
   GDRIVE_CLIENT_SECRET   OAuth client secret
-  GDRIVE_TOKEN           token file path (default: config dir/gdrive-for-rust/token.json)
+  GDRIVE_TOKEN           token file path (default: config dir/rclone-gdrive-rust/token.json)
 
 Exit codes: 0 ok · 1 failed · 3 sign-in needed";
 
@@ -173,7 +173,7 @@ fn arg(args: &[String], at: usize, usage: &str) -> Result<String, Error> {
     args.get(at)
         .filter(|a| !a.starts_with("--"))
         .cloned()
-        .ok_or_else(|| Error::Invalid(format!("usage: gdrive-for-rust {usage}")))
+        .ok_or_else(|| Error::Invalid(format!("usage: rclone-gdrive-rust {usage}")))
 }
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {

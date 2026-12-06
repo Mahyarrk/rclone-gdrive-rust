@@ -20,8 +20,8 @@ impl TokenStore {
         Self { path: path.into() }
     }
 
-    /// The conventional location: `$XDG_CONFIG_HOME/gdrive-for-rust/token.json`, or
-    /// `~/.config/...`, or `%APPDATA%\gdrive-for-rust\token.json` on Windows.
+    /// The conventional location: `$XDG_CONFIG_HOME/rclone-gdrive-rust/token.json`, or
+    /// `~/.config/...`, or `%APPDATA%\rclone-gdrive-rust\token.json` on Windows.
     pub fn at_default() -> Result<Self, Error> {
         // `GDRIVE_TOKEN` first: a service or a cron job may not share the interactive user's config
         // directory, and pointing at a path is cheaper than copying a token around. This was
@@ -144,7 +144,7 @@ fn default_path() -> Result<PathBuf, Error> {
             }
         }
     };
-    Ok(dir.join("gdrive-for-rust").join("token.json"))
+    Ok(dir.join("rclone-gdrive-rust").join("token.json"))
 }
 
 #[cfg(test)]

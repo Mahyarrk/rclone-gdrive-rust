@@ -1,4 +1,4 @@
-# gdrive-for-rust
+# rclone-gdrive-rust
 
 The part of Google Drive a backup job needs, in synchronous Rust. No async runtime, no `openssl`,
 no build-time codegen.
@@ -19,13 +19,13 @@ As a library:
 
 ```toml
 [dependencies]
-gdrive-for-rust = { git = "https://github.com/Mahyarrk/gdrive-for-rust" }
+rclone-gdrive-rust = { git = "https://github.com/Mahyarrk/rclone-gdrive-rust" }
 ```
 
 As a tool:
 
 ```sh
-cargo install --git https://github.com/Mahyarrk/gdrive-for-rust
+cargo install --git https://github.com/Mahyarrk/rclone-gdrive-rust
 ```
 
 ## Sign in
@@ -36,20 +36,20 @@ loopback listener, prints a URL, opens your browser, and catches the redirect.
 ```sh
 export GDRIVE_CLIENT_ID=...
 export GDRIVE_CLIENT_SECRET=...
-gdrive-for-rust auth
+rclone-gdrive-rust auth
 ```
 
-The token is stored at `~/.config/gdrive-for-rust/token.json`, mode `0600`. A token file readable by
+The token is stored at `~/.config/rclone-gdrive-rust/token.json`, mode `0600`. A token file readable by
 other users is **refused**, not quietly used.
 
 ## Use
 
 ```sh
-gdrive-for-rust upload Backups ./backup-2026-12-06.tar   # creates the folder if absent
-gdrive-for-rust list   Backups
-gdrive-for-rust prune  Backups --keep 7 --dry-run        # then without --dry-run
-gdrive-for-rust status
-gdrive-for-rust logout
+rclone-gdrive-rust upload Backups ./backup-2026-12-06.tar   # creates the folder if absent
+rclone-gdrive-rust list   Backups
+rclone-gdrive-rust prune  Backups --keep 7 --dry-run        # then without --dry-run
+rclone-gdrive-rust status
+rclone-gdrive-rust logout
 ```
 
 From Rust:
@@ -93,7 +93,7 @@ bearer header, and that a refresh happens before a request when the token is sta
 
 ## Signing in needs no Google Cloud project
 
-`gdrive-for-rust auth` works on a fresh machine out of the box. It uses **rclone's published OAuth
+`rclone-gdrive-rust auth` works on a fresh machine out of the box. It uses **rclone's published OAuth
 client** rather than making you create one.
 
 That is a borrowed credential, so two things are stated rather than discovered:
