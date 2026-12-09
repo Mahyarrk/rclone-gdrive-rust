@@ -63,7 +63,7 @@ mod error;
 mod shared_client;
 mod store;
 
-pub use auth::{Auth, Token};
+pub use auth::{authorization_code, Auth, ConsentRequest, PendingConsent, Token};
 pub use client::{Client, DriveFile, FileInfo};
 pub use error::Error;
 pub use store::TokenStore;

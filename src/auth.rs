@@ -162,6 +162,21 @@ impl Auth {
     /// Printing the URL matters even when the browser opens: over SSH, or on a machine where the
     /// default browser is not the one the user is looking at, the printed line is the only way in.
     pub fn authorize_interactive(&self) -> Result<Token, Error> {
+        self.authorize_interactive_with(&|url| {
+            println!("Open this URL and approve access:\n\n  {url}\n")
+        })
+    }
+
+    /// As [`Self::authorize_interactive`], but telling the caller the URL before it waits.
+    ///
+    /// A server offering a Connect button needs the URL itself: the browser it can open is the one on
+    /// *its* machine, and an operator holding a phone has to be handed the link instead. The callback
+    /// fires once, after the listener is bound and before the wait begins.
+    ///
+    /// The redirect is a loopback address because Google requires one for an installed application,
+    /// and it rejects a LAN address outright — so this flow can only be *completed automatically* in a
+    /// browser on the machine running it. Everywhere else needs [`Self::exchange_pasted`].
+    pub fn authorize_interactive_with(&self, on_url: &dyn Fn(&str)) -> Result<Token, Error> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| {
             Error::Consent(format!("cannot listen on a loopback port: {e}"))
         })?;
@@ -173,11 +188,52 @@ impl Auth {
         let redirect = format!("http://127.0.0.1:{port}/");
         let req = self.consent_request(&redirect)?;
 
-        println!("Open this URL and approve access:\n\n  {}\n", req.url);
-        println!("Waiting for the redirect on 127.0.0.1:{port} …");
+        on_url(&req.url);
         open_browser(&req.url);
 
         let code = wait_for_code(listener, &req.state, CONSENT_TIMEOUT_S)?;
+        self.exchange(&code, &req.verifier, &req.redirect)
+    }
+
+    /// Bind a listener and build the request, without waiting.
+    ///
+    /// Split from [`Self::finish`] because a server has to publish the URL before it blocks: the
+    /// operator may be holding a phone, and the link is the only way they can reach the consent
+    /// screen. The listener is bound here so the redirect's port is known and matches.
+    pub fn begin(&self) -> Result<PendingConsent, Error> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| Error::Consent(format!("cannot listen on a loopback port: {e}")))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| Error::Consent(e.to_string()))?
+            .port();
+        // The trailing slash is part of the registered redirect and Google compares it as a string.
+        let redirect = format!("http://127.0.0.1:{port}/");
+        let request = self.consent_request(&redirect)?;
+        Ok(PendingConsent { listener, request })
+    }
+
+    /// Wait for the redirect on a listener from [`Self::begin`], then exchange the code.
+    pub fn finish(&self, pending: PendingConsent) -> Result<Token, Error> {
+        let redirect = pending.request.redirect.clone();
+        let verifier = pending.request.verifier.clone();
+        let state = pending.request.state.clone();
+        let code = wait_for_code(pending.listener, &state, CONSENT_TIMEOUT_S)?;
+        self.exchange(&code, &verifier, &redirect)
+    }
+
+    /// Finish a flow that was approved on another device.
+    ///
+    /// Google redirects to `127.0.0.1:<port>` on whatever machine holds the browser, so a phone gets a
+    /// "cannot connect to the server" page — with the authorization code still sitting in its address
+    /// bar. This reads that code back out of the pasted text and exchanges it, which is the only way
+    /// to finish from a device that is not the one running this.
+    ///
+    /// The redirect URI must be the same string the consent request used, because Google compares it,
+    /// which is why the caller keeps the [`ConsentRequest`] rather than reconstructing it.
+    pub fn exchange_pasted(&self, pasted: &str, req: &ConsentRequest) -> Result<Token, Error> {
+        let code = authorization_code(pasted)
+            .ok_or_else(|| Error::Invalid("no authorization code in that text".into()))?;
         self.exchange(&code, &req.verifier, &req.redirect)
     }
 
@@ -224,8 +280,17 @@ impl Auth {
     }
 }
 
+/// A bound listener and the request that will come back to it.
+///
+/// Held across the wait, which is why it is its own type: the listener, the redirect, the verifier
+/// and the state have to stay together, or the exchange fails for a reason Google reports vaguely.
+pub struct PendingConsent {
+    listener: std::net::TcpListener,
+    pub request: ConsentRequest,
+}
+
 /// What a consent URL needs, kept together so nothing is recomputed or lost between the two halves.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ConsentRequest {
     pub url: String,
     pub verifier: String,
@@ -378,6 +443,37 @@ fn wait_for_code(
             Err(e) => return Err(Error::Consent(e.to_string())),
         }
     }
+}
+
+/// Find an authorization code in whatever the user pasted.
+///
+/// Accepts the whole redirect URL, a bare query string, or the code on its own, because people paste
+/// whatever their address bar shows and asking them to trim it is a way to lose the flow. Returns
+/// `None` when there is nothing code-shaped, so the caller can say so rather than sending Google a
+/// request that fails obscurely.
+pub fn authorization_code(pasted: &str) -> Option<String> {
+    let text = pasted.trim();
+    if text.is_empty() {
+        return None;
+    }
+    // A pasted redirect carries the code in its query. `parse_redirect` expects a path with a `?`,
+    // so a bare `code=...` fragment gets one added rather than being missed.
+    let as_query = if text.contains('=') && !text.contains('?') {
+        format!("?{text}")
+    } else {
+        text.to_string()
+    };
+    if let Some(code) = parse_redirect(&as_query).0 {
+        return Some(code);
+    }
+    // No `code=` at all: accept the bare value if it looks like one. Google's codes are URL-safe
+    // base64 and commonly start with `4/`, which is a useful sanity check against a stray paste.
+    let stripped = text.strip_prefix("code=").unwrap_or(text);
+    let looks_like_a_code = !stripped.contains(' ')
+        && !stripped.contains('&')
+        && stripped.len() >= 10
+        && stripped.chars().all(|c| c.is_ascii_graphic());
+    looks_like_a_code.then(|| urldecode(stripped))
 }
 
 /// Pull `code`, `state` and `error` out of a redirect path.
@@ -569,6 +665,35 @@ mod tests {
         let (_, _, err) = parse_redirect("/?error=redirect_uri_mismatch");
         let msg = err.unwrap();
         assert!(msg.contains("127.0.0.1"), "{msg}");
+    }
+
+    #[test]
+    fn a_code_is_found_in_whatever_the_operator_pasted() {
+        // The whole point: a phone shows "cannot connect" with the code still in its address bar, so
+        // the text that arrives is a full URL, not a tidy code.
+        let full = "http://127.0.0.1:57633/?code=4/0AeanS0abc-def_ghi&scope=drive.file&state=xyz";
+        assert_eq!(authorization_code(full).as_deref(), Some("4/0AeanS0abc-def_ghi"));
+
+        // A bare query fragment, which is what a partial selection gives.
+        assert_eq!(authorization_code("?code=4/abc123").as_deref(), Some("4/abc123"));
+        assert_eq!(authorization_code("code=4/abc123").as_deref(), Some("4/abc123"));
+
+        // The code on its own.
+        assert_eq!(authorization_code("4/0AeanS0abc-def_ghi").as_deref(), Some("4/0AeanS0abc-def_ghi"));
+
+        // Nothing useful: say nothing rather than sending Google a broken request.
+        assert!(authorization_code("").is_none());
+        assert!(authorization_code("   ").is_none());
+        assert!(authorization_code("hello world").is_none(), "spaces are not a code");
+        assert!(authorization_code("short").is_none(), "too short to be a code");
+    }
+
+    #[test]
+    fn a_refused_consent_pasted_back_does_not_become_a_code() {
+        let refused = "http://127.0.0.1:1/?error=access_denied&state=abc";
+        // There is no code in it, and the bare-value fallback must not invent one from the URL.
+        let got = authorization_code(refused);
+        assert!(got.is_none(), "a refusal produced {got:?}");
     }
 
     #[test]
