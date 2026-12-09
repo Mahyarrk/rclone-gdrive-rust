@@ -305,7 +305,10 @@ where
 {
     // 1, 2, 4, 8 seconds: four attempts over ~15 seconds. Longer than that and a caller that expected
     // a quick answer would rather be told to try later than hang.
-    const DELAYS_MS: [u64; 4] = [1000, 2000, 4000, 8000];
+    // Five attempts over ~2 minutes. The shared client's quota is per minute and *global*, so a busy
+    // moment needs longer than a few seconds to clear; fifteen seconds was not enough in practice, and
+    // a nightly job can afford to wait.
+    const DELAYS_MS: [u64; 5] = [2000, 8000, 20_000, 45_000, 60_000];
     let mut last: Option<Error> = None;
     for (attempt, delay) in std::iter::once(0).chain(DELAYS_MS.iter().copied()).enumerate() {
         if attempt > 0 {
