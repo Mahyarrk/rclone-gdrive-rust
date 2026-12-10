@@ -124,6 +124,14 @@ impl Auth {
         Self::new(SHARED_CLIENT_ID, shared_client_secret())
     }
 
+    /// The shared pair as plain strings, for a caller that has to store or compare them.
+    ///
+    /// A refresh token only works with the client that issued it, so an application that lets an
+    /// operator supply their own client must know which one a stored token belongs to.
+    pub fn shared_credentials() -> (String, String) {
+        (SHARED_CLIENT_ID.to_string(), shared_client_secret())
+    }
+
     pub fn client_id(&self) -> &str {
         &self.client_id
     }
