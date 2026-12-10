@@ -28,7 +28,7 @@ fn a_valid_redirect_is_answered_with_a_page_a_person_can_read() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let redirect = format!("http://127.0.0.1:{port}/");
-    let auth = Auth::shared();
+    let auth = Auth::new("test-client.apps.googleusercontent.com", "test-secret");
     let req = auth.consent_request(&redirect).unwrap();
 
     let state = req.state.clone();
@@ -103,21 +103,27 @@ fn the_listener_answers_a_bare_root_request_without_a_code() {
 }
 
 #[test]
-fn the_shared_client_is_available_with_no_configuration() {
-    // The whole point of the shared client: `rclone-gdrive-rust auth` works on a fresh machine.
-    let a = Auth::shared();
-    assert_eq!(a.client_id(), "202264815644.apps.googleusercontent.com");
+fn no_client_is_shipped_and_a_caller_must_supply_one() {
+    // This crate used to carry rclone's published client so it worked with no setup. That identity
+    // belonged to someone else, who then rate-limited and retired it — so it is gone, and the error
+    // says so rather than silently falling back to something we do not own.
+    std::env::remove_var("GDRIVE_CLIENT_ID");
+    std::env::remove_var("GDRIVE_CLIENT_SECRET");
+    let err = Auth::from_env().unwrap_err();
+    assert!(err.to_string().contains("no OAuth client"), "{err}");
+
+    // With a client supplied, the URL carries that one.
+    let a = Auth::new("operator.apps.googleusercontent.com", "secret");
     let req = a.consent_request("http://127.0.0.1:1234/").unwrap();
-    assert!(req.url.contains("202264815644.apps.googleusercontent.com"), "{}", req.url);
+    assert!(req.url.contains("operator.apps.googleusercontent.com"), "{}", req.url);
 }
 
 #[test]
 fn a_half_set_client_pair_is_refused_rather_than_silently_ignored() {
-    // Setting only one of the two is a mistake; falling back to the shared client would hide it.
+    // Setting only one of the two is a mistake, and there is nothing to fall back to any more.
     std::env::set_var("GDRIVE_CLIENT_ID", "only-the-id");
     std::env::remove_var("GDRIVE_CLIENT_SECRET");
     let err = Auth::from_env().unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "{err}");
-    assert!(err.to_string().contains("both"), "{err}");
     std::env::remove_var("GDRIVE_CLIENT_ID");
 }

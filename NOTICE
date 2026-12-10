@@ -2,44 +2,26 @@
 
 rclone-gdrive-rust is MIT licensed. See `LICENSE`.
 
-## rclone — borrowed OAuth client
+## No third-party OAuth client
 
-This crate ships **rclone's published Google OAuth client** so it works without the user creating a
-Google Cloud project of their own.
+This crate **ships no OAuth client**. An earlier version bundled rclone's published client id and its
+obscured secret, and this file carried the attribution that arrangement required.
+
+That was removed. The identity belonged to the rclone project, which was entitled to rate-limit or
+retire it, and did both: new sign-ins began returning ``403 rate_limit_exceeded`` while the client was
+announced as retiring. A library that makes its users depend on a credential its author does not own
+is a library that stops working for reasons none of them can act on.
+
+## rclone
 
 | | |
 |---|---|
-| Project | rclone — https://github.com/rclone/rclone |
-| Copyright | © 2012 Nick Craig-Wood and contributors |
+| Project | rclone - https://github.com/rclone/rclone |
+| Copyright | (c) 2012 Nick Craig-Wood and contributors |
 | Licence | MIT |
-| Files used | `backend/drive/drive.go` (the client id and the obscured secret), `fs/config/obscure/obscure.go` (the obscure key) |
-| What is copied | the client id string, the obscured secret blob, and the 32-byte obscure key |
 
-The MIT licence requires the copyright notice and permission notice to accompany the copies. They do:
-rclone's full licence text is reproduced below, verbatim from `COPYING` in their repository.
-
-The secret is stored **obscured, not in clear**, exactly as rclone stores it, and is decrypted at
-runtime with rclone's own published key. rclone describes this honestly in their own source — it is
-obfuscation to stop a credential being read over a shoulder, not encryption:
-
-> "This is **not** a secure way of encrypting these passwords as rclone can decrypt them - it is to
-> prevent 'eyedropping' - namely someone seeing a password in the rclone config file by accident."
-
-### What using a borrowed client means for anyone running this
-
-Stated plainly rather than buried, because it affects them:
-
-- **The quota is shared with every rclone user.** A busy moment returns `403 rateLimitExceeded` from
-  Google. Retrying later usually works.
-- **rclone states this client is being retired during 2026.** When it stops working, supply your own
-  pair through `GDRIVE_CLIENT_ID` and `GDRIVE_CLIENT_SECRET`, or `Auth::new`. Nothing else changes.
-- **Only the app identity is borrowed.** The access and refresh tokens are always the user's own,
-  obtained from their own consent screen, stored on their own machine. Nobody's Drive is shared with
-  anyone else by this arrangement.
-
-If you would rather not depend on a borrowed client at all, create your own OAuth client in a Google
-Cloud project and set the two environment variables. That is the supported path; the shared client is
-a convenience with a known expiry.
+No rclone code is included. The reference is conceptual: this crate implements the small subset of
+Drive operations rclone's Drive backend covers, without its 72 backends or its size.
 
 ---
 

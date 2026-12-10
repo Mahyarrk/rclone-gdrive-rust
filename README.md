@@ -29,19 +29,20 @@ I wanted a nightly backup of a few megabytes sitting in Drive. rclone does that,
 built around 72 backends I will never touch. Linking in a small crate beats shipping one binary next
 to another binary.
 
-## Two things worth knowing
+## You bring the OAuth client
 
-The sign-in uses rclone's published OAuth client, so you do not need a Google Cloud project of your
-own. That client is shared with every rclone user in the world, which means a request sometimes comes
-back `403 rateLimitExceeded`. The client retries with a backoff and in practice that is enough. rclone
-says the shared client retires during 2026; when it does, set `GDRIVE_CLIENT_ID` and
-`GDRIVE_CLIENT_SECRET` to your own pair and nothing else changes.
+This crate ships no client of its own. An earlier version bundled rclone's published one so it worked
+with no setup; that identity belonged to another project, which rate-limited new sign-ins and then
+announced it was retiring. Borrowing it was the wrong trade, and it is gone.
+
+So supply your own: a Google Cloud project, the Drive API enabled, an OAuth client of type
+**Desktop app**. Pass the pair to `Auth::new` or set `GDRIVE_CLIENT_ID` and `GDRIVE_CLIENT_SECRET`.
+Without one, `Auth::from_env()` returns an error that says exactly that.
 
 Your tokens are yours. They come from your own consent screen and sit in
-`~/.config/rclone-gdrive-rust/token.json` with mode `0600`. A token file other users can read gets
+`~/.config/rclone-gdrive-rust/token.json` with mode `0600`, and a token file other users can read is
 refused rather than quietly used.
 
 ## Licence
 
-MIT. It ships rclone's OAuth client, which is MIT and (c) 2012 Nick Craig-Wood and contributors.
-Full attribution is in [NOTICE](NOTICE).
+MIT. No third-party credentials are included; see [NOTICE](NOTICE) for why that changed.

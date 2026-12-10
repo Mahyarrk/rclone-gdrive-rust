@@ -60,7 +60,6 @@
 mod auth;
 mod client;
 mod error;
-mod shared_client;
 mod store;
 
 pub use auth::{authorization_code, Auth, ConsentRequest, PendingConsent, Token};
